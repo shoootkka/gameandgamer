@@ -1,0 +1,763 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Rick and Morty - Portal Survivor (H5)</title>
+    <style>
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            background-color: #050a05; /* 深邃暗绿/黑背景 */
+            overflow: hidden;
+            font-family: 'Courier New', Courier, monospace; /* 复古终端字体 */
+            touch-action: none; /* 防止移动端滚动 */
+            user-select: none; /* 禁用文本选择 */
+            -webkit-user-select: none;
+        }
+
+        #gameCanvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+        }
+
+        /* 传送门荧光绿 UI 层 */
+        #ui-layer {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            z-index: 5;
+        }
+
+        .hud-top {
+            display: flex;
+            justify-content: space-between;
+            padding: 15px;
+            pointer-events: auto;
+            flex-wrap: wrap;
+            gap: 10px;
+        }
+
+        /* 统一的霓虹绿框样式 */
+        .neon-box {
+            background-color: rgba(10, 30, 10, 0.85);
+            padding: 10px 15px;
+            border: 2px solid #39ff14; /* 经典传送门荧光绿 */
+            border-radius: 8px;
+            font-size: 18px;
+            font-weight: bold;
+            color: #39ff14;
+            box-shadow: 0 0 10px rgba(57, 255, 20, 0.5), inset 0 0 10px rgba(57, 255, 20, 0.2);
+            text-shadow: 0 0 5px #39ff14;
+            text-transform: uppercase;
+        }
+
+        .health-box span { color: #ff3333; text-shadow: 0 0 5px #ff3333; }
+        .level-box span { color: #00ffff; text-shadow: 0 0 5px #00ffff; }
+
+        /* 虚拟摇杆容器 (符合传送门科幻霓虹绿设计) */
+        #joystick-container {
+            position: absolute;
+            bottom: 40px;
+            left: 40px;
+            width: 130px;
+            height: 130px;
+            pointer-events: auto;
+            z-index: 10;
+            display: none; /* 默认隐藏，在移动端或小尺寸屏幕自适应开启 */
+        }
+
+        #joystick-base {
+            width: 100%;
+            height: 100%;
+            border-radius: 50%;
+            background: rgba(10, 30, 10, 0.6);
+            border: 3px solid #39ff14;
+            box-shadow: 0 0 20px rgba(57, 255, 20, 0.4), inset 0 0 15px rgba(57, 255, 20, 0.25);
+            position: relative;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            touch-action: none;
+        }
+
+        #joystick-stick {
+            width: 50px;
+            height: 50px;
+            border-radius: 50%;
+            background: radial-gradient(circle, #39ff14 0%, #0d3805 100%);
+            border: 2px solid #ffffff;
+            box-shadow: 0 0 12px #39ff14;
+            position: absolute;
+            pointer-events: none; /* 防止阻断父级拖拽事件 */
+            transform: translate(0px, 0px);
+        }
+
+        /* 开始/结束提示框 */
+        #message-box {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background: radial-gradient(circle, rgba(20,50,20,0.95) 0%, rgba(5,10,5,0.95) 100%);
+            border: 3px solid #39ff14;
+            box-shadow: 0 0 30px #39ff14, inset 0 0 20px #39ff14;
+            padding: 40px;
+            text-align: center;
+            border-radius: 15px;
+            color: #39ff14;
+            text-shadow: 0 0 10px #39ff14;
+            pointer-events: auto;
+            min-width: 300px;
+        }
+
+        #message-box h1 {
+            margin: 0 0 15px 0;
+            font-size: 32px;
+            text-transform: uppercase;
+            letter-spacing: 2px;
+        }
+
+        #message-box p {
+            font-size: 16px;
+            margin-bottom: 25px;
+            line-height: 1.5;
+            color: #ccffcc;
+        }
+
+        button {
+            padding: 12px 35px;
+            font-size: 20px;
+            cursor: pointer;
+            background-color: #0a1e0a;
+            color: #39ff14;
+            border: 2px solid #39ff14;
+            border-radius: 8px;
+            font-weight: bold;
+            font-family: 'Courier New', Courier, monospace;
+            box-shadow: 0 0 15px #39ff14;
+            transition: all 0.2s ease-in-out;
+            text-transform: uppercase;
+        }
+
+        button:hover {
+            background-color: #39ff14;
+            color: #050a05;
+            box-shadow: 0 0 25px #39ff14, 0 0 10px #39ff14 inset;
+            transform: scale(1.05);
+        }
+
+        /* 响应式：在触摸设备、移动设备或宽度小于 1024px 时始终显示摇杆 */
+        @media (max-width: 1024px), (pointer: coarse) {
+            #joystick-container {
+                display: block;
+            }
+            .hud-top { font-size: 14px; }
+            .neon-box { padding: 6px 10px; font-size: 14px; }
+        }
+    </style>
+</head>
+<body>
+
+    <canvas id="gameCanvas"></canvas>
+
+    <div id="ui-layer">
+        <div class="hud-top">
+            <div class="neon-box">Seeds: <span id="scoreVal">0</span></div>
+            <div class="neon-box level-box">Lv.<span id="levelVal">1</span> [EXP: <span id="expVal">0</span>/<span id="maxExpVal">5</span>]</div>
+            <div class="neon-box health-box">HP: <span id="hpVal">100</span></div>
+        </div>
+        
+        <div id="message-box">
+            <h1 id="message-title">PORTAL SURVIVOR</h1>
+            <p id="message-text">
+                电脑端：WASD / 方向键 移动控制。<br>
+                手机端：使用左下角荧光绿色虚拟摇杆控制。<br>
+                收集巨型种子 (Mega Seeds)。<br>
+                <b>每吃 3 个增加 1 个环绕武器！</b><br>
+                避开外星守卫！Morty 是无敌的。<br>
+                杀虫升级提升速度和血量！
+            </p>
+            <button onclick="startGame()">开始冒险 / START</button>
+        </div>
+    </div>
+
+    <!-- 虚拟摇杆 DOM -->
+    <div id="joystick-container">
+        <div id="joystick-base">
+            <div id="joystick-stick"></div>
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d', { alpha: false }); // 优化渲染性能
+        
+        // UI DOM
+        const scoreEl = document.getElementById('scoreVal');
+        const hpEl = document.getElementById('hpVal');
+        const levelEl = document.getElementById('levelVal');
+        const expEl = document.getElementById('expVal');
+        const maxExpEl = document.getElementById('maxExpVal');
+        const msgBox = document.getElementById('message-box');
+        const msgTitle = document.getElementById('message-title');
+        const msgText = document.getElementById('message-text');
+
+        // 虚拟摇杆 DOM
+        const joystickBase = document.getElementById('joystick-base');
+        const joystickStick = document.getElementById('joystick-stick');
+
+        // 逻辑分辨率
+        const LOGICAL_WIDTH = 1280;
+        const LOGICAL_HEIGHT = 720;
+        let scale = 1;
+
+        // 游戏状态
+        let GAME_STATE = 'MENU'; // MENU, PLAYING, GAMEOVER
+        let lastTime = 0;
+        let score = 0; // 收集的种子数量
+        let gameTime = 0;
+        
+        // 游戏对象
+        let player = null;
+        let follower = null;
+        let enemies = [];
+        let items = [];
+        let scenery = [];
+
+        // 键盘控制
+        const keys = {};
+        window.addEventListener('keydown', e => keys[e.code] = true);
+        window.addEventListener('keyup', e => keys[e.code] = false);
+
+        // 虚拟摇杆运动控制变量
+        let joystickActive = false;
+        let joystickVector = { x: 0, y: 0 }; // 归一化的移动方向
+        let joystickIntensity = 0;           // 拖拽强度系数 (0 - 1)
+
+        // 响应式画布缩放
+        function resizeCanvas() {
+            const windowRatio = window.innerWidth / window.innerHeight;
+            const logicalRatio = LOGICAL_WIDTH / LOGICAL_HEIGHT;
+
+            if (windowRatio < logicalRatio) {
+                scale = window.innerWidth / LOGICAL_WIDTH;
+            } else {
+                scale = window.innerHeight / LOGICAL_HEIGHT;
+            }
+
+            canvas.width = LOGICAL_WIDTH * scale;
+            canvas.height = LOGICAL_HEIGHT * scale;
+        }
+        window.addEventListener('resize', resizeCanvas);
+        resizeCanvas();
+
+        // --- 虚拟摇杆触摸和鼠标事件处理 (符合 360° 自由指向与拖动范围限制) ---
+        function handleJoystickStart(e) {
+            if (GAME_STATE !== 'PLAYING') return;
+            joystickActive = true;
+            handleJoystickMove(e);
+            e.preventDefault();
+        }
+
+        function handleJoystickMove(e) {
+            if (!joystickActive) return;
+
+            const rect = joystickBase.getBoundingClientRect();
+            const centerX = rect.left + rect.width / 2;
+            const centerY = rect.top + rect.height / 2;
+
+            // 获取触点或鼠标的客户端位置
+            const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+            const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+
+            const dx = clientX - centerX;
+            const dy = clientY - centerY;
+            const dist = Math.sqrt(dx * dx + dy * dy);
+            const maxDist = rect.width / 2; // 摇杆最大偏移半径
+
+            if (dist === 0) {
+                joystickVector = { x: 0, y: 0 };
+                joystickIntensity = 0;
+            } else {
+                joystickVector.x = dx / dist;
+                joystickVector.y = dy / dist;
+                joystickIntensity = Math.min(1, dist / maxDist);
+            }
+
+            // 更新摇杆内部小球(Stick)的视觉偏移
+            const moveDist = joystickIntensity * maxDist;
+            const stickX = joystickVector.x * moveDist;
+            const stickY = joystickVector.y * moveDist;
+            joystickStick.style.transform = `translate(${stickX}px, ${stickY}px)`;
+
+            if (e.cancelable) e.preventDefault();
+        }
+
+        function handleJoystickEnd() {
+            joystickActive = false;
+            joystickVector = { x: 0, y: 0 };
+            joystickIntensity = 0;
+            // 平滑回弹到中心点
+            joystickStick.style.transform = 'translate(0px, 0px)';
+        }
+
+        // 绑定触控事件
+        joystickBase.addEventListener('touchstart', handleJoystickStart, { passive: false });
+        window.addEventListener('touchmove', handleJoystickMove, { passive: false });
+        window.addEventListener('touchend', handleJoystickEnd);
+
+        // 绑定鼠标拖拽事件 (保证电脑模拟测试亦可使用摇杆)
+        joystickBase.addEventListener('mousedown', handleJoystickStart);
+        window.addEventListener('mousemove', handleJoystickMove);
+        window.addEventListener('mouseup', handleJoystickEnd);
+
+
+        // --- 游戏类定义 ---
+
+        // 基础实体
+        class Entity {
+            constructor(x, y, width, height) {
+                this.x = x;
+                this.y = y;
+                this.width = width;
+                this.height = height;
+                this.vx = 0;
+                this.vy = 0;
+            }
+            collidesWith(other) {
+                return (this.x < other.x + other.width &&
+                        this.x + this.width > other.x &&
+                        this.y < other.y + other.height &&
+                        this.y + this.height > other.y);
+            }
+        }
+
+        // 环绕武器 (荧光绿激光球)
+        class OrbitalWeapon {
+            constructor(player, offsetAngle) {
+                this.player = player;
+                this.radius = 60; // 武器环绕半径
+                this.angle = offsetAngle;
+                this.speed = 4; // 旋转角速度
+                this.size = 8;
+                this.x = 0;
+                this.y = 0;
+            }
+            update(dt) {
+                this.angle += this.speed * dt;
+                this.x = this.player.x + this.player.width / 2 + Math.cos(this.angle) * this.radius;
+                this.y = this.player.y + this.player.height / 2 + Math.sin(this.angle) * this.radius;
+            }
+            draw(ctx) {
+                ctx.save();
+                ctx.shadowBlur = 15;
+                ctx.shadowColor = '#39ff14';
+                ctx.fillStyle = '#ccffcc';
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.size, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.strokeStyle = '#39ff14';
+                ctx.lineWidth = 2;
+                ctx.stroke();
+                ctx.restore();
+            }
+            collidesWith(enemy) {
+                const dx = this.x - (enemy.x + enemy.width / 2);
+                const dy = this.y - (enemy.y + enemy.height / 2);
+                const dist = Math.sqrt(dx * dx + dy * dy);
+                return dist < (this.size + Math.max(enemy.width, enemy.height) / 2);
+            }
+        }
+
+        // 玩家 Rick
+        class Player extends Entity {
+            constructor(x, y) {
+                super(x, y, 24, 48); 
+                this.speed = 220; 
+                this.hp = 100;
+                this.level = 1;
+                this.exp = 0;
+                this.maxExp = 5;
+                this.weapons = [new OrbitalWeapon(this, 0)]; // 初始1个武器
+                
+                // Rick 经典色彩
+                this.coat = '#e0f7fa'; // 白大褂
+                this.hair = '#81d4fa'; // 标志性蓝发
+                this.pants = '#5d4037'; // 棕色裤
+                this.skin = '#ffccbc'; // 皮肤色
+            }
+
+            addWeapon() {
+                // 新增一颗武器球，重新均匀分配环绕弧度
+                this.weapons.push(new OrbitalWeapon(this, 0));
+                const angleStep = (Math.PI * 2) / this.weapons.length;
+                this.weapons.forEach((w, i) => w.angle = angleStep * i);
+            }
+
+            gainExp(amount) {
+                this.exp += amount;
+                if (this.exp >= this.maxExp) {
+                    this.exp -= this.maxExp;
+                    this.level++;
+                    this.maxExp = Math.floor(this.maxExp * 1.5); 
+                    
+                    // 升级增加Rick属性
+                    this.speed = Math.min(400, this.speed + 15);
+                    this.hp = Math.min(100, this.hp + 20);
+                    
+                    levelEl.innerText = this.level;
+                    maxExpEl.innerText = this.maxExp;
+                    hpEl.innerText = this.hp;
+                }
+                expEl.innerText = this.exp;
+            }
+
+            update(dt) {
+                if (joystickActive) {
+                    // 1. 如果使用了摇杆，进行 360° 自由控向
+                    this.vx = joystickVector.x * this.speed * joystickIntensity;
+                    this.vy = joystickVector.y * this.speed * joystickIntensity;
+                } else {
+                    // 2. 否则 fallback 回退键盘操作模式
+                    if (keys['KeyW'] || keys['ArrowUp']) this.vy = -this.speed;
+                    else if (keys['KeyS'] || keys['ArrowDown']) this.vy = this.speed;
+                    else this.vy = 0;
+
+                    if (keys['KeyA'] || keys['ArrowLeft']) this.vx = -this.speed;
+                    else if (keys['KeyD'] || keys['ArrowRight']) this.vx = this.speed;
+                    else this.vx = 0;
+
+                    // 键盘对角线移速归一化
+                    if (this.vx !== 0 && this.vy !== 0) {
+                        const length = Math.sqrt(this.vx * this.vx + this.vy * this.vy);
+                        this.vx = (this.vx / length) * this.speed;
+                        this.vy = (this.vy / length) * this.speed;
+                    }
+                }
+
+                this.x += this.vx * dt;
+                this.y += this.vy * dt;
+
+                // 边界碰撞硬重置
+                this.x = Math.max(0, Math.min(LOGICAL_WIDTH - this.width, this.x));
+                this.y = Math.max(0, Math.min(LOGICAL_HEIGHT - this.height, this.y));
+
+                this.weapons.forEach(w => w.update(dt));
+            }
+
+            draw(ctx) {
+                // 绘制 Rick 的身体和发型
+                ctx.fillStyle = this.coat; // 实验室白大褂
+                ctx.fillRect(this.x, this.y + 12, this.width, this.height - 20);
+                ctx.fillStyle = this.pants; // 裤子
+                ctx.fillRect(this.x + 4, this.y + this.height - 8, this.width - 8, 8);
+                ctx.fillStyle = this.skin; // 面部
+                ctx.fillRect(this.x + 2, this.y + 4, this.width - 4, 12);
+                
+                // 头发 (锯齿像素尖刺头)
+                ctx.fillStyle = this.hair;
+                ctx.beginPath();
+                ctx.moveTo(this.x, this.y + 8);
+                ctx.lineTo(this.x - 4, this.y + 4);
+                ctx.lineTo(this.x + 4, this.y + 2);
+                ctx.lineTo(this.x + 8, this.y - 4);
+                ctx.lineTo(this.x + 16, this.y + 2);
+                ctx.lineTo(this.x + 24, this.y - 2);
+                ctx.lineTo(this.x + 24, this.y + 8);
+                ctx.fill();
+
+                // 绘制武器
+                this.weapons.forEach(w => w.draw(ctx));
+            }
+        }
+
+        // Morty (无敌跟随从)
+        class Follower extends Entity {
+            constructor(x, y, target) {
+                super(x, y, 20, 36); 
+                this.target = target;
+                this.speed = 200;
+                
+                // Morty 的配色
+                this.shirt = '#fff59d'; // 标志性黄衬衫
+                this.pants = '#3f51b5'; // 蓝色牛仔裤
+                this.hair = '#6d4c41'; // 圆形棕发
+            }
+            update(dt) {
+                const dx = this.target.x - this.x;
+                const dy = this.target.y - this.y;
+                const dist = Math.sqrt(dx * dx + dy * dy);
+
+                // 保证 Morty 稳定距离内自适应跟随
+                if (dist > 60) {
+                    this.vx = (dx / dist) * this.speed;
+                    this.vy = (dy / dist) * this.speed;
+                    this.x += this.vx * dt;
+                    this.y += this.vy * dt;
+                }
+            }
+            draw(ctx) {
+                // 绘制像素风 Morty
+                ctx.fillStyle = this.shirt;
+                ctx.fillRect(this.x + 2, this.y + 10, this.width - 4, this.height - 18);
+                ctx.fillStyle = this.pants;
+                ctx.fillRect(this.x + 4, this.y + this.height - 8, this.width - 8, 8);
+                ctx.fillStyle = '#ffccbc'; // 脸
+                ctx.fillRect(this.x + 2, this.y + 2, this.width - 4, 10);
+                ctx.fillStyle = this.hair; // 圆形头顶
+                ctx.fillRect(this.x + 2, this.y - 2, this.width - 4, 6);
+            }
+        }
+
+        // 敌人 (Gromflomites - 虫子守卫)
+        class Enemy extends Entity {
+            constructor(x, y) {
+                super(x, y, 24, 24);
+                this.speed = 100 + Math.random() * 50; 
+                this.color = '#7cb342'; // 虫族绿色
+                this.eyeColor = '#d50000'; // 复眼红光
+            }
+            update(dt) {
+                if (!player) return;
+                const dx = player.x - this.x;
+                const dy = player.y - this.y;
+                const dist = Math.sqrt(dx * dx + dy * dy);
+                if (dist > 0) {
+                    this.x += (dx / dist) * this.speed * dt;
+                    this.y += (dy / dist) * this.speed * dt;
+                }
+            }
+            draw(ctx) {
+                // 像素虫子主体
+                ctx.fillStyle = this.color;
+                ctx.fillRect(this.x, this.y, this.width, this.height);
+                // 复眼
+                ctx.fillStyle = this.eyeColor;
+                ctx.fillRect(this.x + 4, this.y + 4, 6, 6);
+                ctx.fillRect(this.x + 14, this.y + 4, 6, 6);
+            }
+        }
+
+        // 巨型种子 (Mega Seeds - 绿色发光球体)
+        class Item extends Entity {
+            constructor(x, y) {
+                super(x, y, 16, 20);
+                this.time = 0;
+            }
+            update(dt) {
+                this.time += dt * 5; // 呼吸动效
+            }
+            draw(ctx) {
+                const pulse = Math.sin(this.time) * 2;
+                ctx.save();
+                ctx.shadowBlur = 10 + pulse;
+                ctx.shadowColor = '#39ff14';
+                ctx.fillStyle = '#39ff14';
+                
+                // 绘制发光的异星种子
+                ctx.beginPath();
+                ctx.moveTo(this.x + this.width/2, this.y - pulse);
+                ctx.lineTo(this.x + this.width, this.y + this.height);
+                ctx.lineTo(this.x, this.y + this.height);
+                ctx.closePath();
+                ctx.fill();
+                ctx.restore();
+            }
+        }
+
+        // --- 游戏主控逻辑 ---
+
+        function initScenery() {
+            scenery = [];
+            // 绘制异星荒野质感的地貌星体
+            for (let i = 0; i < 60; i++) {
+                scenery.push({
+                    x: Math.random() * LOGICAL_WIDTH,
+                    y: Math.random() * LOGICAL_HEIGHT,
+                    r: Math.random() * 15 + 5,
+                    color: `rgba(20, ${Math.floor(Math.random() * 80 + 30)}, 20, 0.4)`
+                });
+            }
+        }
+
+        function spawnEnemy() {
+            let x, y;
+            // 从视口外部生成
+            if (Math.random() < 0.5) {
+                x = Math.random() < 0.5 ? -30 : LOGICAL_WIDTH + 30;
+                y = Math.random() * LOGICAL_HEIGHT;
+            } else {
+                x = Math.random() * LOGICAL_WIDTH;
+                y = Math.random() < 0.5 ? -30 : LOGICAL_HEIGHT + 30;
+            }
+            enemies.push(new Enemy(x, y));
+        }
+
+        function spawnItem() {
+            let x = 50 + Math.random() * (LOGICAL_WIDTH - 100);
+            let y = 50 + Math.random() * (LOGICAL_HEIGHT - 100);
+            items.push(new Item(x, y));
+        }
+
+        function startGame() {
+            GAME_STATE = 'PLAYING';
+            msgBox.style.display = 'none';
+            score = 0;
+            gameTime = 0;
+            
+            player = new Player(LOGICAL_WIDTH/2, LOGICAL_HEIGHT/2);
+            follower = new Follower(player.x - 50, player.y, player);
+            enemies = [];
+            items = [];
+            
+            initScenery();
+            for(let i=0; i<3; i++) spawnItem();
+
+            // 数据渲染
+            scoreEl.innerText = score;
+            hpEl.innerText = player.hp;
+            levelEl.innerText = player.level;
+            expEl.innerText = player.exp;
+            maxExpEl.innerText = player.maxExp;
+            
+            handleJoystickEnd(); // 充值摇杆手势
+        }
+
+        function gameOver() {
+            GAME_STATE = 'GAMEOVER';
+            msgBox.style.display = 'block';
+            msgTitle.innerText = "YOU DIED";
+            msgTitle.style.color = "#ff3333";
+            msgTitle.style.textShadow = "0 0 10px #ff3333";
+            msgText.innerHTML = `你被银河联邦抓住了！<br>收集了 <b>${score}</b> 个种子<br>达到了 <b>Lv.${player.level}</b>`;
+            handleJoystickEnd();
+        }
+
+        function update(dt) {
+            if (GAME_STATE !== 'PLAYING') return;
+            gameTime += dt;
+
+            // 动态产生敌群难度
+            const maxEnemies = 10 + score * 2 + Math.floor(gameTime / 5);
+            const spawnRate = 0.02 + (gameTime * 0.0002) + (score * 0.002);
+            
+            if (Math.random() < spawnRate && enemies.length < maxEnemies) {
+                spawnEnemy();
+            }
+            
+            // 确保总是有适量种子
+            if (items.length < 5 && Math.random() < 0.03) {
+                spawnItem();
+            }
+
+            player.update(dt);
+            follower.update(dt);
+
+            // 种子碰触吃豆检测
+            for (let i = items.length - 1; i >= 0; i--) {
+                items[i].update(dt);
+                if (player.collidesWith(items[i])) {
+                    items.splice(i, 1);
+                    score++;
+                    scoreEl.innerText = score;
+                    
+                    // 【关键更新】：每收集 3 个自动加装新旋转武器
+                    if (score % 3 === 0) {
+                        player.addWeapon();
+                        document.querySelector('.level-box').style.backgroundColor = '#39ff14';
+                        setTimeout(() => document.querySelector('.level-box').style.backgroundColor = 'rgba(10,30,10,0.85)', 100);
+                    }
+                }
+            }
+
+            // 碰撞与弹开逻辑 (Morty 免疫敌方判定，仅 Rick 会因攻击受挫)
+            for (let i = enemies.length - 1; i >= 0; i--) {
+                enemies[i].update(dt);
+
+                // 被能量球消灭
+                let killed = false;
+                for (let w of player.weapons) {
+                    if (w.collidesWith(enemies[i])) {
+                        enemies.splice(i, 1);
+                        player.gainExp(1);
+                        killed = true;
+                        break;
+                    }
+                }
+                if (killed) continue;
+
+                // 攻击 Rick 产生击退和减血
+                if (player.collidesWith(enemies[i])) {
+                    player.hp -= 15;
+                    hpEl.innerText = Math.max(0, player.hp);
+                    
+                    const angle = Math.atan2(player.y - enemies[i].y, player.x - enemies[i].x);
+                    player.x += Math.cos(angle) * 30;
+                    player.y += Math.sin(angle) * 30;
+                    
+                    enemies[i].x -= Math.cos(angle) * 80;
+                    enemies[i].y -= Math.sin(angle) * 80;
+
+                    if (player.hp <= 0) {
+                        gameOver();
+                        return;
+                    }
+                }
+            }
+        }
+
+        function draw() {
+            ctx.fillStyle = '#050a05'; // 经典暗绿色调底色
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            ctx.save();
+            ctx.scale(scale, scale);
+
+            // 背景景观
+            scenery.forEach(s => {
+                ctx.fillStyle = s.color;
+                ctx.beginPath();
+                ctx.arc(s.x, s.y, s.r, 0, Math.PI*2);
+                ctx.fill();
+            });
+
+            // 实景层绘制
+            if (GAME_STATE === 'PLAYING' || GAME_STATE === 'GAMEOVER') {
+                items.forEach(item => item.draw(ctx));
+                if (follower) follower.draw(ctx); // 跟随者底层
+                enemies.forEach(enemy => enemy.draw(ctx));
+                if (player) player.draw(ctx); // Rick与防护罩上层
+            }
+
+            ctx.restore();
+        }
+
+        function gameLoop(timestamp) {
+            if (!lastTime) lastTime = timestamp;
+            const dt = (timestamp - lastTime) / 1000;
+            lastTime = timestamp;
+
+            if (dt < 0.1) {
+                update(dt);
+            }
+            draw();
+
+            requestAnimationFrame(gameLoop);
+        }
+
+        // 初始化运行环境
+        initScenery();
+        requestAnimationFrame(gameLoop);
+    </script>
+</body>
+</html>
